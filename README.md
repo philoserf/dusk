@@ -7,6 +7,8 @@ A single, zero-dependency Go package for astronomical calculations — sunrise/s
 
 The Moon's position is Meeus ch. 47 in full, and both horizon thresholds are his. The Sun follows the NOAA method, a shorter descendant of Meeus: fixed-coefficient series, one hour angle re-solved at each boundary's own declination, and mean obliquity without nutation. It lands within about 10 seconds of JPL DE421, which a literal ch. 15 reading does not improve on. Moonrise and moonset are found by a minute-by-minute scan, because the Moon has no closed form. Lunar phase uses a compact phase-angle approximation and the low-precision solar position. `THEORY.md` records the reasoning for each.
 
+The [architectural decision records](docs/adr/) explain how the package and its public API took their present shape.
+
 ## Install
 
 ```bash
@@ -46,11 +48,12 @@ Sunday 21 December 2025
   reaches civil depth around midday.
   The moon neither rises nor sets today.
 
-  06:28   Astronomical dawn
-  07:46   Nautical dawn
+  06:29   Astronomical dawn
+  07:47   Nautical dawn
   09:31   Civil dawn
+  11:42   Solar noon
   13:53   Civil dusk
-  15:37   Nautical dusk
+  15:38   Nautical dusk
   16:56   Astronomical dusk
 
   Dark       13h33m  (astronomical, tonight)
@@ -178,17 +181,20 @@ fmt.Printf("Dawn: %s\n", tw.Dawn.Format(time.Kitchen))
 fmt.Printf("Dusk: %s\n", tw.Dusk.Format(time.Kitchen))
 ```
 
-The two boundaries are symmetric about solar transit, so either both exist or neither does — a polar day or night returns an error for the whole band rather than half a result.
+Both boundaries share one `Horizon`. Unless it is `dusk.Crosses`, both times are zero.
 
 Overnight darkness spans two days, so it is not a field on the result. Subtract tonight's dusk from tomorrow's dawn:
 
 ```go
-next, err := dusk.Twilight(date.AddDate(0, 0, 1), obs, 18)
+tomorrow := dusk.Date{Year: date.Year, Month: date.Month, Day: date.Day + 1}
+next, err := dusk.Twilight(tomorrow, obs, 6)
 if err != nil {
 	log.Fatal(err)
 }
 
-fmt.Printf("Astronomical night: %s\n", next.Dawn.Sub(tw.Dusk))
+if tw.Horizon == dusk.Crosses && next.Horizon == dusk.Crosses {
+	fmt.Printf("Civil night: %s\n", next.Dawn.Sub(tw.Dusk))
+}
 ```
 
 ### Polar geometry
@@ -248,9 +254,9 @@ fmt.Printf("Solar noon: %s\n", sun.Noon.Format("15:04"))
 
 Plain data; format them however you need. `Observer` implements `fmt.Stringer`, the result types do not.
 
-- `SunEvent` — `Rise`, `Noon`, `Set` times and `Duration` (daylight)
+- `SunEvent` — `Rise`, `Noon`, `Set` times, `Duration` (daylight), and `Horizon`
 - `MoonEvent` — `Rise`, `Set` times and `AboveHorizon`
-- `TwilightEvent` — `Dawn` and `Dusk` times, both on the queried day
+- `TwilightEvent` — `Dawn` and `Dusk` times for the queried day, and `Horizon`
 - `LunarPhaseInfo` — `Illumination`, `Elongation`, `Name`
 
 `LunarPhaseInfo` has been reduced twice, both times for publishing a value that was a
@@ -282,7 +288,7 @@ expression is a choice to accept that; reading a field called `DaysApprox` was n
 - `Observer` is constructed via `NewObserver`, which validates coordinates and rejects NaN/Inf.
 - Polar geometry is a **result, not an error**: `SunEvent.Horizon` and `TwilightEvent.Horizon` report `Crosses`, `StaysAbove` or `StaysBelow`, with `Rise`/`Set`/`Dawn`/`Dusk` zero when there was no crossing. `error` means a nil timezone, bad coordinates or a date out of range.
 - A **zero-value `time.Time`** signals "event did not occur" (e.g., the Moon does not rise on a given day). Check with `.IsZero()`.
-- `Twilight` returns both boundaries of one band on the queried day, symmetric about solar transit. Overnight darkness is tonight's dusk to tomorrow's dawn — two calls, because it spans two days.
+- `Twilight` returns both boundaries of one band on the queried day, each solved with the Sun's declination at its estimated crossing time. Overnight darkness is tonight's dusk to tomorrow's dawn — two calls, because it spans two days.
 
 ## Accuracy
 
