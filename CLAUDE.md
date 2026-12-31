@@ -36,6 +36,8 @@ changing what the tests reach — read the diff before assuming a regression.
 
 ## Architecture
 
+Read [docs/adr/](docs/adr/) before proposing architectural changes. Follow the existing records for numbering, filenames, prose and considered options. Link replacements both ways.
+
 Library is a single package at the repo root, with a reference CLI under `cmd/dusk`. Zero external
 dependencies — nothing outside the standard library, and the Meeus coefficient tables are transcribed
 into the source rather than fetched. Module path: `github.com/philoserf/dusk/v5`.
